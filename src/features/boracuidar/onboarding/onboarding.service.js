@@ -1,5 +1,6 @@
 import { db } from "../../../config/firebase.js";
 import { getDefaultServicesByBusinessType } from "./defaultServices.js";
+import { businessAliasFromName } from "../business-alias.js";
 import crypto from "crypto";
 
 let lastGeneratedIntId = 0;
@@ -28,6 +29,8 @@ export async function finalizeOnboarding({
   const userEmail = firebaseUser.email || email;
   const normalizedWorkerEmail = String(userEmail || email || "").trim().toLowerCase();
   const normalizedWorkerPhone = String(whatsapp || "").replace(/\D/g, "");
+  const businessName = String(entityName || ownerName || "").trim();
+  const businessAlias = businessAliasFromName(businessName);
 
   // 1. Determine Business ID
   const businessId = forcedBusinessId || crypto.randomUUID();
@@ -49,6 +52,8 @@ export async function finalizeOnboarding({
     {
       id: businessId,
       entity_name: entityName || null,
+      nome: businessName || null,
+      ...(businessAlias ? { business_alias: businessAlias } : {}),
       email: email || null,
       phone_number: whatsapp || null,
       subscription_type: subscription || "GRATUITO",

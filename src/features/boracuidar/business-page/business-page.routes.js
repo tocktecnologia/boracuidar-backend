@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import { db } from "../../../config/firebase.js";
 import { requireFirebaseAuth } from "../../../middleware/firebase-auth.js";
+import { withBusinessAlias } from "../business-alias.js";
 
 const router = Router();
 
@@ -372,7 +373,10 @@ async function saveBusinessPage({ firebaseUser, body }) {
   }
 
   const now = new Date();
-  const businessUpdates = sanitizeBusinessUpdates(body?.businessUpdates);
+  let businessUpdates = sanitizeBusinessUpdates(body?.businessUpdates);
+  if (Object.prototype.hasOwnProperty.call(businessUpdates, "nome")) {
+    businessUpdates = withBusinessAlias(businessUpdates);
+  }
   if (Object.keys(businessUpdates).length > 0) {
     await businessRef.set(
       { ...businessUpdates, updated_at: now },

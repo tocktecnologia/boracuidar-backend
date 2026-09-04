@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import { db } from "../../../config/firebase.js";
 import { requireFirebaseAuth } from "../../../middleware/firebase-auth.js";
+import { withBusinessAlias } from "../business-alias.js";
 
 const router = Router();
 
@@ -510,11 +511,18 @@ function prepareInsertData(table, data) {
       break;
   }
 
+  if (table === "business") {
+    return withBusinessAlias(row);
+  }
+
   return row;
 }
 
 function prepareUpdateData(table, data) {
-  const row = { ...data };
+  let row = { ...data };
+  if (table === "business" && Object.prototype.hasOwnProperty.call(row, "nome")) {
+    row = withBusinessAlias(row);
+  }
   if (table === "business") row.updated_at = new Date();
   delete row.created_at;
   return row;
