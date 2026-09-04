@@ -15,6 +15,33 @@ function generateIntId() {
   return candidate;
 }
 
+async function reserveBusinessAlias({ baseAlias, businessId, hasExistingBusiness }) {
+  if (!baseAlias) return "";
+
+  const code = businessId.replace(/\D/g, "").slice(0, 4);
+  const suffixedAlias = `${baseAlias}-${code}`;
+  return db.runTransaction(async (transaction) => {
+    let alias = hasExistingBusiness ? suffixedAlias : baseAlias;
+    let aliasRef = db.collection("business_aliases").doc(alias);
+    let claim = await transaction.get(aliasRef);
+
+    if (claim.exists && claim.data()?.business_id !== businessId && alias !== suffixedAlias) {
+      alias = suffixedAlias;
+      aliasRef = db.collection("business_aliases").doc(alias);
+      claim = await transaction.get(aliasRef);
+    }
+    if (claim.exists && claim.data()?.business_id !== businessId) {
+      throw new Error("Nao foi possivel reservar o link publico deste negocio. Tente novamente.");
+    }
+    transaction.set(aliasRef, {
+      business_id: businessId,
+      alias,
+      created_at: new Date(),
+    }, { merge: true });
+    return alias;
+  });
+}
+
 export async function finalizeOnboarding({
   firebaseUser,
   forcedBusinessId,
@@ -30,10 +57,23 @@ export async function finalizeOnboarding({
   const normalizedWorkerEmail = String(userEmail || email || "").trim().toLowerCase();
   const normalizedWorkerPhone = String(whatsapp || "").replace(/\D/g, "");
   const businessName = String(entityName || ownerName || "").trim();
-  const businessAlias = businessAliasFromName(businessName);
+  const baseBusinessAlias = businessAliasFromName(businessName);
 
   // 1. Determine Business ID
   const businessId = forcedBusinessId || crypto.randomUUID();
+  const [sameName, sameAlias] = await Promise.all([
+    db.collection("business").where("nome", "==", businessName).limit(2).get(),
+    baseBusinessAlias
+      ? db.collection("business").where("business_alias", "==", baseBusinessAlias).limit(2).get()
+      : Promise.resolve({ docs: [] }),
+  ]);
+  const hasExistingBusiness = [...sameName.docs, ...sameAlias.docs]
+    .some((business) => business.id !== businessId);
+  const businessAlias = await reserveBusinessAlias({
+    baseAlias: baseBusinessAlias,
+    businessId,
+    hasExistingBusiness,
+  });
 
   // Create a batch
   const batch = db.batch();
@@ -86,6 +126,7 @@ export async function finalizeOnboarding({
       email: userEmail,
       display_name: ownerName || null,
       phone_number: whatsapp || null,
+      phone_verified: false,
       business_id: businessId,
       created_time: now,
       business_type: businessType || null,

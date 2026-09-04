@@ -20,12 +20,26 @@ export async function finalizeOnboardingController(req, res) {
       ownerName,
     } = req.body;
 
+    const normalizedWhatsapp = String(whatsapp ?? "").replace(/\D/g, "");
+    if (normalizedWhatsapp.length < 10 || normalizedWhatsapp.length > 13) {
+      return res.status(400).json({
+        ok: false,
+        message: "Informe um numero de WhatsApp valido.",
+      });
+    }
+    if (!String(entityName ?? "").trim()) {
+      return res.status(400).json({
+        ok: false,
+        message: "Informe o nome do seu negocio.",
+      });
+    }
+
     const result = await finalizeOnboarding({
       firebaseUser,
       forcedBusinessId,
       entityName,
       email,
-      whatsapp,
+      whatsapp: normalizedWhatsapp,
       subscription,
       businessType,
       ownerName,
