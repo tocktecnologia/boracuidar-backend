@@ -69,6 +69,20 @@ DELETE /api/boracuidar/firestore/delete
 
 Essas rotas exigem `Authorization: Bearer <firebase_id_token>`.
 
+Cadastro administrativo (somente usuario com `users/{uid}.root: true`):
+
+```bash
+POST /api/boracuidar/onboarding/admin/check-email
+POST /api/boracuidar/onboarding/admin/force-create
+```
+
+`check-email` recebe `{ "email": "..." }` e informa separadamente se o
+email existe no Firebase Auth (`authExists`) e/ou na colecao `users`
+(`usersExists`). `force-create` recebe em uma unica requisicao `email`,
+`password`, `ownerName`, `entityName`, `whatsapp`, `businessType` e
+`subscription`; cria a conta e o onboarding sem enviar link/codigo por email.
+Se o email existir, responde `409` com essas origens em `existence`.
+
 ## Deploy no Cloud Run
 
 O backend de producao roda no Cloud Run do projeto Firebase/Google Cloud `agenda-tock`.

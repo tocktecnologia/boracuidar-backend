@@ -1,9 +1,35 @@
-import { db } from "../../../config/firebase.js";
+import { admin, db } from "../../../config/firebase.js";
 import { getDefaultServicesByBusinessType } from "./defaultServices.js";
 import { businessAliasFromName } from "../business-alias.js";
 import crypto from "crypto";
 
 let lastGeneratedIntId = 0;
+
+function toBool(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  return ["true", "1", "yes", "sim"].includes(String(value ?? "").trim().toLowerCase());
+}
+
+function normalizeEmail(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function conflictError(existence) {
+  const locations = [];
+  if (existence.authExists) locations.push("Firebase Auth");
+  if (existence.usersExists) locations.push("colecao users");
+
+  const error = new Error(`Ja existe um usuario com este email em: ${locations.join(" e ")}.`);
+  error.status = 409;
+  error.code = "onboarding/email-already-exists";
+  error.existence = existence;
+  return error;
+}
 
 function generateIntId() {
   const candidate = Date.now() * 1000 + Math.floor(Math.random() * 1000);
@@ -96,7 +122,7 @@ export async function finalizeOnboarding({
       ...(businessAlias ? { business_alias: businessAlias } : {}),
       email: email || null,
       phone_number: whatsapp || null,
-      subscription_type: subscription || "GRATUITO",
+      subscription: subscription || "free",
       ativo: businessIsActive,
       created_at: now,
       updated_at: now,
@@ -205,6 +231,107 @@ export async function finalizeOnboarding({
   await batch.commit();
 
   return { success: true, businessId, workerId };
+}
+
+export async function getEmailExistence(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!isValidEmail(normalizedEmail)) {
+    const error = new Error("Informe um email valido.");
+    error.status = 400;
+    error.code = "onboarding/invalid-email";
+    throw error;
+  }
+
+  const [authResult, usersSnapshot] = await Promise.all([
+    admin.auth().getUserByEmail(normalizedEmail)
+      .then((user) => ({ exists: true, uid: user.uid }))
+      .catch((error) => {
+        if (error?.code === "auth/user-not-found") return { exists: false, uid: null };
+        throw error;
+      }),
+    db.collection("users").where("email", "==", normalizedEmail).limit(1).get(),
+  ]);
+
+  return {
+    email: normalizedEmail,
+    authExists: authResult.exists,
+    usersExists: !usersSnapshot.empty,
+  };
+}
+
+export async function assertRootUser(uid) {
+  const userSnapshot = await db.collection("users").doc(uid).get();
+  if (!userSnapshot.exists || !toBool(userSnapshot.data()?.root)) {
+    const error = new Error("Esta operacao e exclusiva para usuarios root.");
+    error.status = 403;
+    error.code = "onboarding/root-required";
+    throw error;
+  }
+}
+
+export async function forceCreateOnboarding({
+  actorUid,
+  email,
+  password,
+  entityName,
+  whatsapp,
+  subscription,
+  businessType,
+  ownerName,
+}) {
+  await assertRootUser(actorUid);
+
+  const normalizedEmail = normalizeEmail(email);
+  if (!isValidEmail(normalizedEmail)) {
+    const error = new Error("Informe um email valido.");
+    error.status = 400;
+    error.code = "onboarding/invalid-email";
+    throw error;
+  }
+  if (String(password ?? "").length < 6) {
+    const error = new Error("A senha deve ter pelo menos 6 caracteres.");
+    error.status = 400;
+    error.code = "onboarding/weak-password";
+    throw error;
+  }
+
+  const existence = await getEmailExistence(normalizedEmail);
+  if (existence.authExists || existence.usersExists) {
+    throw conflictError(existence);
+  }
+
+  let createdUser;
+  try {
+    // This is an intentionally administrative flow: no email-link confirmation
+    // is sent and the account is immediately usable with the supplied password.
+    createdUser = await admin.auth().createUser({
+      email: normalizedEmail,
+      password: String(password),
+      displayName: String(ownerName ?? "").trim() || undefined,
+      emailVerified: true,
+    });
+
+    const result = await finalizeOnboarding({
+      firebaseUser: createdUser,
+      entityName,
+      email: normalizedEmail,
+      whatsapp,
+      subscription,
+      businessType,
+      ownerName,
+    });
+
+    return { ...result, userUid: createdUser.uid };
+  } catch (error) {
+    if (createdUser?.uid) {
+      try {
+        await admin.auth().deleteUser(createdUser.uid);
+      } catch (cleanupError) {
+        console.error("[forceCreateOnboarding] Falha ao remover usuario parcial:", cleanupError);
+      }
+    }
+    throw error;
+  }
 }
 
 export async function saveProgress({ firebaseUser, step, data }) {
