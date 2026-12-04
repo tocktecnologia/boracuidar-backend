@@ -83,6 +83,29 @@ email existe no Firebase Auth (`authExists`) e/ou na colecao `users`
 `subscription`; cria a conta e o onboarding sem enviar link/codigo por email.
 Se o email existir, responde `409` com essas origens em `existence`.
 
+Usuario comum (cliente) do app, autenticado com `Authorization: Bearer <firebase_id_token>`:
+
+```bash
+GET /api/boracuidar/clients/me
+PUT /api/boracuidar/clients/me
+DELETE /api/boracuidar/clients/me
+```
+
+O perfil do cliente fica na colecao `clients/{uid}`, separada de `users`, que
+continua sendo so de negocio (dono e profissional). O login do Firebase e o
+mesmo para os dois.
+
+- `GET` devolve `{ uid, email, displayName, createdAt, updatedAt }`, ou `404` se
+  o perfil nao existir.
+- `PUT` recebe `{ "displayName": "..." }` e cria ou atualiza o perfil. O email
+  vem do token.
+- `DELETE` apaga `clients/{uid}`, o doc antigo em `users/{uid}` sem negocio
+  (contas criadas antes da separacao) e a conta no Firebase Auth. Responde
+  `409` se o uid ou o email tiver negocio (`users` com `business_id`/`role`, ou
+  vinculo em `trabalhadores`), porque apagar o login derrubaria esse acesso.
+
+Testes: `npm test`.
+
 ## Deploy no Cloud Run
 
 O backend de producao roda no Cloud Run do projeto Firebase/Google Cloud `agenda-tock`.
