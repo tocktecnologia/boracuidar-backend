@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "test": "node --test",
     "backfill:business-aliases": "node src/scripts/backfill-business-aliases.js",
     "deploy": "gcloud run deploy boracuidar-booking-api --source . --project agenda-tock --region us-central1 --allow-unauthenticated --quiet"
   },
